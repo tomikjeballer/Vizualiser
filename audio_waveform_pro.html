@@ -1,0 +1,426 @@
+
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+.wrap { padding: 1.5rem 0; font-family: var(--font-sans); }
+.top-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 12px; }
+.modes-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(90px, 1fr)); gap: 6px; margin-bottom: 12px; }
+.mode-btn { padding: 7px 4px; font-size: 12px; border: 0.5px solid var(--color-border-secondary); border-radius: var(--border-radius-md); background: var(--color-background-primary); color: var(--color-text-primary); cursor: pointer; text-align: center; transition: background 0.1s; }
+.mode-btn:hover { background: var(--color-background-secondary); }
+.mode-btn.active { background: #EEEDFE; border-color: #7F77DD; color: #3C3489; font-weight: 500; }
+.ctl-btn { display: inline-flex; align-items: center; gap: 5px; padding: 7px 13px; border-radius: var(--border-radius-md); border: 0.5px solid var(--color-border-secondary); background: var(--color-background-primary); color: var(--color-text-primary); font-size: 13px; cursor: pointer; }
+.ctl-btn:hover { background: var(--color-background-secondary); }
+.ctl-btn.on { background: #E1F5EE; border-color: #1D9E75; color: #085041; }
+.ctl-btn.danger { background: #FCEBEB; border-color: #E24B4A; color: #791F1F; }
+select.ctl { padding: 7px 10px; border-radius: var(--border-radius-md); border: 0.5px solid var(--color-border-secondary); background: var(--color-background-primary); color: var(--color-text-primary); font-size: 13px; cursor: pointer; }
+.main-canvas { width: 100%; height: 180px; border-radius: var(--border-radius-lg); border: 0.5px solid var(--color-border-tertiary); display: block; }
+.mini-canvas { width: 100%; height: 80px; border-radius: var(--border-radius-md); border: 0.5px solid var(--color-border-tertiary); display: block; margin-top: 8px; }
+.slider-row { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
+.slider-label { font-size: 12px; color: var(--color-text-secondary); min-width: 80px; }
+.slider-val { font-size: 12px; font-weight: 500; color: var(--color-text-primary); min-width: 36px; text-align: right; }
+.status-bar { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+.status-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--color-border-secondary); }
+.status-dot.live { background: #1D9E75; }
+.status-txt { font-size: 12px; color: var(--color-text-secondary); }
+#fileInput { display: none; }
+</style>
+
+<div class="wrap">
+<h2 class="sr-only">Audio vizualizér pro — 9 režimů zobrazení zvuku, pauza, stažení snímku</h2>
+
+<div class="top-row">
+  <button class="ctl-btn" id="micBtn"><i class="ti ti-microphone" aria-hidden="true"></i> Mikrofon</button>
+  <button class="ctl-btn" id="fileBtn"><i class="ti ti-upload" aria-hidden="true"></i> Soubor</button>
+  <input type="file" id="fileInput" accept="audio/*">
+  <button class="ctl-btn" id="pauseBtn" style="display:none"><i class="ti ti-player-pause" aria-hidden="true" id="pauseIcon"></i> <span id="pauseLabel">Pauza</span></button>
+  <select class="ctl" id="colorSel">
+    <option value="teal">Zelená</option>
+    <option value="purple">Fialová</option>
+    <option value="coral">Korálová</option>
+    <option value="blue">Modrá</option>
+    <option value="amber">Zlatá</option>
+    <option value="pink">Růžová</option>
+  </select>
+  <button class="ctl-btn" id="dlBtn" style="margin-left:auto"><i class="ti ti-download" aria-hidden="true"></i> Stáhnout</button>
+</div>
+
+<div class="modes-row">
+  <button class="mode-btn active" data-mode="wave">Waveform</button>
+  <button class="mode-btn" data-mode="bar">Bar</button>
+  <button class="mode-btn" data-mode="circle">Kruh</button>
+  <button class="mode-btn" data-mode="oscilloscope">Osciloskop</button>
+  <button class="mode-btn" data-mode="spectrogram">Spektrogram</button>
+  <button class="mode-btn" data-mode="lissajous">Lissajous</button>
+  <button class="mode-btn" data-mode="radialbar">Radiální</button>
+  <button class="mode-btn" data-mode="mirror">Zrcadlo</button>
+  <button class="mode-btn" data-mode="particles">Částice</button>
+</div>
+
+<canvas class="main-canvas" id="mainC"></canvas>
+<canvas class="mini-canvas" id="miniC"></canvas>
+
+<div class="slider-row">
+  <span class="slider-label">Citlivost</span>
+  <input type="range" min="1" max="5" step="1" value="2" id="sensitSlider" style="flex:1">
+  <span class="slider-val" id="sensitVal">2×</span>
+  <span class="slider-label" style="margin-left:12px">FFT</span>
+  <input type="range" min="5" max="12" step="1" value="10" id="fftSlider" style="flex:1">
+  <span class="slider-val" id="fftVal">1024</span>
+</div>
+
+<div class="status-bar">
+  <div class="status-dot" id="statusDot"></div>
+  <span class="status-txt" id="statusTxt">Připraveno — vyber zdroj zvuku</span>
+</div>
+</div>
+
+<script>
+const palettes = {
+  teal:   { bg:'#04342C', line:'#1D9E75', bar:'#5DCAA5', dim:'rgba(29,158,117,0.15)' },
+  purple: { bg:'#1a1840', line:'#7F77DD', bar:'#AFA9EC', dim:'rgba(127,119,221,0.15)' },
+  coral:  { bg:'#2a0e07', line:'#D85A30', bar:'#F0997B', dim:'rgba(216,90,48,0.15)' },
+  blue:   { bg:'#041e38', line:'#378ADD', bar:'#85B7EB', dim:'rgba(55,138,221,0.15)' },
+  amber:  { bg:'#1e1000', line:'#EF9F27', bar:'#FAC775', dim:'rgba(239,159,39,0.15)' },
+  pink:   { bg:'#200a15', line:'#D4537E', bar:'#ED93B1', dim:'rgba(212,83,126,0.15)' },
+};
+
+let audioCtx, analyser, analyserR, source, stream, animId;
+let mode = 'wave', colorKey = 'teal', paused = false, running = false;
+let sensitivity = 2, fftSize = 1024;
+let spectrogramData = [];
+let particles = [];
+let lissPhase = 0;
+
+const mainC = document.getElementById('mainC');
+const miniC = document.getElementById('miniC');
+const mCtx = mainC.getContext('2d');
+const fCtx = miniC.getContext('2d');
+
+function resize() {
+  const w = mainC.offsetWidth;
+  const dpr = devicePixelRatio || 1;
+  mainC.width = w * dpr; mainC.height = 180 * dpr;
+  miniC.width = w * dpr; miniC.height = 80 * dpr;
+}
+resize();
+window.addEventListener('resize', resize);
+
+function pal() { return palettes[colorKey]; }
+
+function setStatus(txt, live) {
+  document.getElementById('statusTxt').textContent = txt;
+  document.getElementById('statusDot').className = 'status-dot' + (live ? ' live' : '');
+}
+
+function drawIdle() {
+  const p = pal();
+  const W = mainC.width, H = mainC.height;
+  mCtx.fillStyle = p.bg; mCtx.fillRect(0,0,W,H);
+  mCtx.strokeStyle = p.line + '33'; mCtx.lineWidth = 1.5;
+  mCtx.beginPath();
+  for (let x=0;x<=W;x++) { const y=H/2+Math.sin(x/W*Math.PI*8)*H*0.04; x?mCtx.lineTo(x,y):mCtx.moveTo(x,y); }
+  mCtx.stroke();
+  const W2=miniC.width,H2=miniC.height;
+  fCtx.fillStyle=p.bg; fCtx.fillRect(0,0,W2,H2);
+}
+drawIdle();
+
+function initParticles() {
+  particles = [];
+  for (let i=0;i<80;i++) particles.push({ x:Math.random(), y:Math.random(), vx:0, vy:0, life:Math.random() });
+}
+initParticles();
+
+function draw() {
+  if (!analyser || paused) return;
+  animId = requestAnimationFrame(draw);
+  const p = pal();
+  const buf = analyser.frequencyBinCount;
+  const tData = new Uint8Array(buf);
+  const fData = new Uint8Array(buf);
+  analyser.getByteTimeDomainData(tData);
+  analyser.getByteFrequencyData(fData);
+
+  const W = mainC.width, H = mainC.height;
+  const dpr = devicePixelRatio || 1;
+  const S = sensitivity;
+
+  if (mode !== 'spectrogram') {
+    mCtx.fillStyle = p.bg; mCtx.fillRect(0,0,W,H);
+  }
+
+  if (mode === 'wave') {
+    mCtx.strokeStyle = p.line; mCtx.lineWidth = 2.5;
+    mCtx.beginPath();
+    const sl = W / buf;
+    for (let i=0;i<buf;i++) {
+      const v = ((tData[i]/128)-1)*S;
+      const y = H/2 + v*H*0.4;
+      i?mCtx.lineTo(i*sl,y):mCtx.moveTo(0,y);
+    }
+    mCtx.stroke();
+    mCtx.lineTo(W,H/2); mCtx.lineTo(0,H/2);
+    mCtx.fillStyle = p.dim; mCtx.fill();
+
+  } else if (mode === 'bar') {
+    const n = buf/2;
+    const bw = W/n;
+    for (let i=0;i<n;i++) {
+      const bh = (fData[i]/255)*H*0.9*S;
+      mCtx.fillStyle = p.bar;
+      mCtx.globalAlpha = 0.4+(fData[i]/255)*0.6;
+      mCtx.fillRect(i*bw+1, H-bh, bw-2, bh);
+    }
+    mCtx.globalAlpha = 1;
+
+  } else if (mode === 'circle') {
+    const cx=W/2, cy=H/2, r=Math.min(W,H)*0.25;
+    mCtx.strokeStyle=p.line+'33'; mCtx.lineWidth=1;
+    mCtx.beginPath(); mCtx.arc(cx,cy,r,0,Math.PI*2); mCtx.stroke();
+    mCtx.strokeStyle=p.line; mCtx.lineWidth=2.5;
+    mCtx.beginPath();
+    for (let i=0;i<buf;i++) {
+      const ang=(i/buf)*Math.PI*2;
+      const amp=((tData[i]/128)-1)*S;
+      const rad=r+amp*r*0.7;
+      const x=cx+Math.cos(ang)*rad, y=cy+Math.sin(ang)*rad;
+      i?mCtx.lineTo(x,y):mCtx.moveTo(x,y);
+    }
+    mCtx.closePath(); mCtx.stroke();
+    mCtx.fillStyle=p.dim; mCtx.fill();
+
+  } else if (mode === 'oscilloscope') {
+    mCtx.strokeStyle=p.line; mCtx.lineWidth=1.5;
+    const sl=W/buf;
+    let triggered=false; let startI=0;
+    for (let i=1;i<buf;i++) {
+      if (tData[i-1]<128 && tData[i]>=128) { startI=i; triggered=true; break; }
+    }
+    if (!triggered) startI=0;
+    mCtx.beginPath();
+    for (let i=0;i<buf && i+startI<buf;i++) {
+      const v=((tData[i+startI]/128)-1)*S;
+      const y=H/2+v*H*0.44;
+      i?mCtx.lineTo(i*sl,y):mCtx.moveTo(0,y);
+    }
+    mCtx.stroke();
+    mCtx.strokeStyle=p.line+'22'; mCtx.lineWidth=0.5;
+    mCtx.beginPath(); mCtx.moveTo(0,H/2); mCtx.lineTo(W,H/2); mCtx.stroke();
+    mCtx.beginPath(); mCtx.moveTo(W/2,0); mCtx.lineTo(W/2,H); mCtx.stroke();
+
+  } else if (mode === 'spectrogram') {
+    const cols = Math.floor(buf/4);
+    spectrogramData.push(fData.slice(0, cols));
+    if (spectrogramData.length > W) spectrogramData.shift();
+    mCtx.fillStyle=p.bg; mCtx.fillRect(0,0,W,H);
+    const wStep = W / spectrogramData.length;
+    for (let x=0;x<spectrogramData.length;x++) {
+      const col = spectrogramData[x];
+      const hStep = H / col.length;
+      for (let y=0;y<col.length;y++) {
+        const v = (col[y]/255)*S; const alpha = Math.min(1,v);
+        mCtx.fillStyle = p.bar;
+        mCtx.globalAlpha = alpha;
+        mCtx.fillRect(x*wStep, H-y*hStep-hStep, wStep+1, hStep+1);
+      }
+    }
+    mCtx.globalAlpha=1;
+
+  } else if (mode === 'lissajous') {
+    const cx=W/2, cy=H/2;
+    lissPhase += 0.02;
+    mCtx.strokeStyle=p.line; mCtx.lineWidth=2;
+    mCtx.beginPath();
+    const half=Math.floor(buf/2);
+    for (let i=0;i<half;i++) {
+      const a=((tData[i]/128)-1)*S;
+      const b=((tData[i+half<buf?i+half:i]/128)-1)*S;
+      const x=cx+a*(W*0.44);
+      const y=cy+b*(H*0.44);
+      i?mCtx.lineTo(x,y):mCtx.moveTo(x,y);
+    }
+    mCtx.stroke();
+    mCtx.fillStyle=p.dim; mCtx.fill();
+
+  } else if (mode === 'radialbar') {
+    const cx=W/2, cy=H/2;
+    const n=Math.min(64, buf/2);
+    for (let i=0;i<n;i++) {
+      const ang=(i/n)*Math.PI*2 - Math.PI/2;
+      const r0=Math.min(W,H)*0.13;
+      const r1=r0+(fData[i]/255)*Math.min(W,H)*0.34*S;
+      mCtx.strokeStyle=p.bar;
+      mCtx.globalAlpha=0.5+(fData[i]/255)*0.5;
+      mCtx.lineWidth=Math.max(2,(W/n)*0.7);
+      mCtx.beginPath();
+      mCtx.moveTo(cx+Math.cos(ang)*r0, cy+Math.sin(ang)*r0);
+      mCtx.lineTo(cx+Math.cos(ang)*r1, cy+Math.sin(ang)*r1);
+      mCtx.stroke();
+    }
+    mCtx.globalAlpha=1;
+
+  } else if (mode === 'mirror') {
+    mCtx.strokeStyle=p.line; mCtx.lineWidth=2;
+    const sl=W/buf;
+    mCtx.beginPath();
+    for (let i=0;i<buf;i++) {
+      const v=((tData[i]/128)-1)*S;
+      const y=H/2+v*H*0.44;
+      i?mCtx.lineTo(i*sl,y):mCtx.moveTo(0,y);
+    }
+    mCtx.stroke();
+    mCtx.strokeStyle=p.line+'66';
+    mCtx.beginPath();
+    for (let i=0;i<buf;i++) {
+      const v=((tData[i]/128)-1)*S;
+      const y=H/2-v*H*0.44;
+      i?mCtx.lineTo(i*sl,y):mCtx.moveTo(0,y);
+    }
+    mCtx.stroke();
+    mCtx.fillStyle=p.dim;
+    mCtx.beginPath();
+    const sl2=W/buf;
+    for (let i=0;i<buf;i++) { const v=((tData[i]/128)-1)*S; const y=H/2+v*H*0.44; i?mCtx.lineTo(i*sl2,y):mCtx.moveTo(0,y); }
+    for (let i=buf-1;i>=0;i--) { const v=((tData[i]/128)-1)*S; const y=H/2-v*H*0.44; mCtx.lineTo(i*sl2,y); }
+    mCtx.fill();
+
+  } else if (mode === 'particles') {
+    const avg = fData.reduce((a,b)=>a+b,0)/fData.length/255;
+    for (let pt of particles) {
+      const force = avg * S * 0.04;
+      pt.vx += (Math.random()-0.5)*force;
+      pt.vy += (Math.random()-0.5)*force;
+      pt.vx *= 0.9; pt.vy *= 0.9;
+      pt.x += pt.vx; pt.y += pt.vy;
+      if (pt.x<0) pt.x=1; if (pt.x>1) pt.x=0;
+      if (pt.y<0) pt.y=1; if (pt.y>1) pt.y=0;
+      const sz = 2 + avg*S*8;
+      mCtx.fillStyle = p.bar;
+      mCtx.globalAlpha = 0.5 + avg*0.5;
+      mCtx.beginPath();
+      mCtx.arc(pt.x*W, pt.y*H, sz, 0, Math.PI*2);
+      mCtx.fill();
+    }
+    mCtx.globalAlpha=1;
+  }
+
+  const W2=miniC.width, H2=miniC.height;
+  fCtx.fillStyle=palettes[colorKey].bg; fCtx.fillRect(0,0,W2,H2);
+  const bw2=W2/(buf/2);
+  for (let i=0;i<buf/2;i++) {
+    const bh2=(fData[i]/255)*H2*0.88;
+    fCtx.fillStyle=palettes[colorKey].bar;
+    fCtx.globalAlpha=0.4+(fData[i]/255)*0.6;
+    fCtx.fillRect(i*bw2+0.5,H2-bh2,bw2-1,bh2);
+  }
+  fCtx.globalAlpha=1;
+}
+
+async function startMic() {
+  stopAll();
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({audio:true});
+    audioCtx = new AudioContext();
+    analyser = audioCtx.createAnalyser();
+    analyser.fftSize = fftSize;
+    source = audioCtx.createMediaStreamSource(stream);
+    source.connect(analyser);
+    running=true; paused=false;
+    setStatus('Živě z mikrofonu', true);
+    document.getElementById('micBtn').className='ctl-btn on';
+    document.getElementById('pauseBtn').style.display='';
+    draw();
+  } catch(e) { setStatus('Přístup k mikrofonu odepřen', false); }
+}
+
+function loadFile(file) {
+  stopAll();
+  const reader = new FileReader();
+  reader.onload = async (e) => {
+    audioCtx = new AudioContext();
+    analyser = audioCtx.createAnalyser();
+    analyser.fftSize = fftSize;
+    const buf = await audioCtx.decodeAudioData(e.target.result);
+    source = audioCtx.createBufferSource();
+    source.buffer = buf;
+    source.connect(analyser);
+    analyser.connect(audioCtx.destination);
+    source.start();
+    running=true; paused=false;
+    setStatus('▶ ' + file.name, true);
+    document.getElementById('pauseBtn').style.display='';
+    draw();
+    source.onended = () => { setStatus('Hotovo', false); running=false; };
+  };
+  reader.readAsArrayBuffer(file);
+}
+
+function stopAll() {
+  cancelAnimationFrame(animId);
+  if (stream) { stream.getTracks().forEach(t=>t.stop()); stream=null; }
+  if (audioCtx) { audioCtx.close().catch(()=>{}); audioCtx=null; }
+  analyser=null; running=false; paused=false;
+  document.getElementById('micBtn').className='ctl-btn';
+  document.getElementById('pauseBtn').style.display='none';
+  setStatus('Připraveno', false);
+  spectrogramData=[];
+  drawIdle();
+}
+
+function togglePause() {
+  if (!running) return;
+  paused = !paused;
+  const icon = document.getElementById('pauseIcon');
+  const label = document.getElementById('pauseLabel');
+  if (paused) {
+    if (audioCtx) audioCtx.suspend().catch(()=>{});
+    icon.className='ti ti-player-play';
+    label.textContent='Pokračovat';
+    setStatus('Pozastaveno', false);
+  } else {
+    if (audioCtx) audioCtx.resume().catch(()=>{});
+    icon.className='ti ti-player-pause';
+    label.textContent='Pauza';
+    setStatus(stream ? 'Živě z mikrofonu' : 'Přehrávání...', true);
+    draw();
+  }
+}
+
+document.getElementById('micBtn').addEventListener('click', () => { running ? stopAll() : startMic(); });
+document.getElementById('fileBtn').addEventListener('click', () => document.getElementById('fileInput').click());
+document.getElementById('fileInput').addEventListener('change', e => { if (e.target.files[0]) loadFile(e.target.files[0]); });
+document.getElementById('pauseBtn').addEventListener('click', togglePause);
+
+document.querySelectorAll('.mode-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.mode-btn').forEach(b=>b.classList.remove('active'));
+    btn.classList.add('active');
+    mode = btn.dataset.mode;
+    spectrogramData=[];
+    if (mode==='particles') initParticles();
+  });
+});
+
+document.getElementById('colorSel').addEventListener('change', e => {
+  colorKey = e.target.value;
+  if (!running) drawIdle();
+});
+
+document.getElementById('sensitSlider').addEventListener('input', e => {
+  sensitivity = +e.target.value;
+  document.getElementById('sensitVal').textContent = sensitivity + '×';
+});
+
+document.getElementById('fftSlider').addEventListener('input', e => {
+  const v = Math.pow(2, +e.target.value);
+  fftSize = v;
+  document.getElementById('fftVal').textContent = v >= 1024 ? (v/1024).toFixed(0)+'k' : v;
+  if (analyser) { analyser.fftSize = v; }
+});
+
+document.getElementById('dlBtn').addEventListener('click', () => {
+  const link = document.createElement('a');
+  link.download = 'waveform-' + mode + '.png';
+  link.href = mainC.toDataURL('image/png');
+  link.click();
+});
+</script>
